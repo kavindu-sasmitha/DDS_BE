@@ -7,6 +7,7 @@ import {
   setCourseFee,
   getTrainingEligibleStudents, // 🆕 Imported new controller hook
   registerStudentByAdmin,
+  getAllStudents,
 } from "../controllers/adminController";
 import { protect, restrictToAdmin } from "../middleware/authMiddleware";
 
@@ -16,6 +17,7 @@ const router = Router();
 router.use(protect as any);
 router.use(restrictToAdmin as any);
 
+router.get("/students", getAllStudents);
 router.get("/search-student", searchStudentFullDetails);
 router.get("/training-eligible", getTrainingEligibleStudents); // 🆕 Added GET route for fetching active training trainees
 router.post("/approve/:userId", approveStudent);

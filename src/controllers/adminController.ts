@@ -437,3 +437,42 @@ export const registerStudentByAdmin = async (req: Request, res: Response) => {
     });
   }
 };
+
+export const getAllStudents = async (_req: Request, res: Response) => {
+  try {
+    const allStudents = await Student.find()
+      .populate("userId", "name email phoneNumber approved createdAt")
+      .sort({ createdAt: -1 });
+
+    const validStudents = allStudents.filter((s) => s.userId != null);
+
+    const approved = validStudents.filter((s) => {
+      const u = s.userId as unknown as { approved?: boolean };
+      return Boolean(u?.approved);
+    });
+
+    const pending = validStudents.filter((s) => {
+      const u = s.userId as unknown as { approved?: boolean };
+      return !u?.approved;
+    });
+
+    res.status(200).json({
+      message: "Students loaded successfully",
+      data: {
+        approved,
+        pending,
+        counts: {
+          total: validStudents.length,
+          approved: approved.length,
+          pending: pending.length,
+        },
+      },
+    });
+  } catch (err: any) {
+    console.error("Failed to fetch all students:", err);
+    res.status(500).json({
+      message: "Failed to load students",
+      error: err.message,
+    });
+  }
+};

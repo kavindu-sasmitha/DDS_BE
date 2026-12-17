@@ -7,6 +7,7 @@ const router = (0, express_1.Router)();
 // Secure entire route cluster down to authenticated administrative vectors exclusively
 router.use(authMiddleware_1.protect);
 router.use(authMiddleware_1.restrictToAdmin);
+router.get("/students", adminController_1.getAllStudents);
 router.get("/search-student", adminController_1.searchStudentFullDetails);
 router.get("/training-eligible", adminController_1.getTrainingEligibleStudents); // 🆕 Added GET route for fetching active training trainees
 router.post("/approve/:userId", adminController_1.approveStudent);

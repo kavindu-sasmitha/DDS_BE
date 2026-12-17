@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.registerStudentByAdmin = exports.getTrainingEligibleStudents = exports.collectStudentPayment = exports.setCourseFee = exports.searchStudentFullDetails = exports.updateExamDate = exports.approveStudent = void 0;
+exports.getAllStudents = exports.registerStudentByAdmin = exports.getTrainingEligibleStudents = exports.collectStudentPayment = exports.setCourseFee = exports.searchStudentFullDetails = exports.updateExamDate = exports.approveStudent = void 0;
 const bcryptjs_1 = __importDefault(require("bcryptjs"));
 const userModel_1 = require("../models/userModel");
 const studentModel_1 = require("../models/studentModel");
@@ -378,3 +378,39 @@ const registerStudentByAdmin = async (req, res) => {
     }
 };
 exports.registerStudentByAdmin = registerStudentByAdmin;
+const getAllStudents = async (_req, res) => {
+    try {
+        const allStudents = await studentModel_1.Student.find()
+            .populate("userId", "name email phoneNumber approved createdAt")
+            .sort({ createdAt: -1 });
+        const validStudents = allStudents.filter((s) => s.userId != null);
+        const approved = validStudents.filter((s) => {
+            const u = s.userId;
+            return Boolean(u?.approved);
+        });
+        const pending = validStudents.filter((s) => {
+            const u = s.userId;
+            return !u?.approved;
+        });
+        res.status(200).json({
+            message: "Students loaded successfully",
+            data: {
+                approved,
+                pending,
+                counts: {
+                    total: validStudents.length,
+                    approved: approved.length,
+                    pending: pending.length,
+                },
+            },
+        });
+    }
+    catch (err) {
+        console.error("Failed to fetch all students:", err);
+        res.status(500).json({
+            message: "Failed to load students",
+            error: err.message,
+        });
+    }
+};
+exports.getAllStudents = getAllStudents;
