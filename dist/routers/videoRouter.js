@@ -1,0 +1,12 @@
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+const express_1 = require("express");
+const videoController_1 = require("../controllers/videoController");
+const authMiddleware_1 = require("../middleware/authMiddleware");
+const router = (0, express_1.Router)();
+router.get("/get-all", authMiddleware_1.protect, videoController_1.getAllShortVideos);
+router.get("/get/:id", authMiddleware_1.protect, authMiddleware_1.restrictToAdmin, videoController_1.getSingleVideo);
+router.post("/add", authMiddleware_1.protect, authMiddleware_1.restrictToAdmin, videoController_1.addShortVideo);
+router.put("/update/:id", authMiddleware_1.protect, authMiddleware_1.restrictToAdmin, videoController_1.updateShortVideo);
+router.delete("/delete/:id", authMiddleware_1.protect, authMiddleware_1.restrictToAdmin, videoController_1.deleteShortVideo);
+exports.default = router;

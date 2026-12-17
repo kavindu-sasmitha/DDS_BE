@@ -1,5 +1,6 @@
 import { Request, Response } from "express";
-import { User } from "../models/userModel";
+import bcrypt from "bcryptjs";
+import { User, UserRole } from "../models/userModel";
 import { Student } from "../models/studentModel";
 import { ExamResult } from "../models/examResult";
 import { calculatePracticalDate } from "../util/dateHelper";
@@ -261,5 +262,178 @@ export const getTrainingEligibleStudents = async (req: Request, res: Response) =
   } catch (err: any) {
     console.error("Error inside training allocation routine:", err);
     res.status(500).json({ message: "Failed to fetch training trainees", error: err.message });
+  }
+};
+
+export const registerStudentByAdmin = async (req: Request, res: Response) => {
+  const {
+    name,
+    email,
+    password,
+    phoneNumber,
+    nicNumber,
+    address,
+    approved = true,
+    totalFee = 0,
+    paymentType = "NONE",
+    advanceAmount = 0,
+    examDateStr,
+  } = req.body;
+
+  const trimmedName = typeof name === "string" ? name.trim() : "";
+  const normalizedEmail = typeof email === "string" ? email.trim().toLowerCase() : "";
+  const trimmedPhone = typeof phoneNumber === "string" ? phoneNumber.trim() : "";
+  const trimmedNic = typeof nicNumber === "string" ? nicNumber.trim() : "";
+  const trimmedAddress = typeof address === "string" ? address.trim() : "";
+  const rawPassword = typeof password === "string" ? password : "";
+
+  if (!trimmedName || !normalizedEmail || !trimmedPhone || !trimmedNic || !trimmedAddress || !rawPassword) {
+    return res.status(400).json({
+      message: "Name, email, phone number, NIC, address, and password are required.",
+    });
+  }
+
+  if (rawPassword.length < 6) {
+    return res.status(400).json({
+      message: "Password must be at least 6 characters long.",
+    });
+  }
+
+  const normalizedType =
+    paymentType === "FULL" || paymentType === "ADVANCE" ? paymentType : "NONE";
+  const feeNum = Number(totalFee) || 0;
+  const advanceNum = Number(advanceAmount) || 0;
+
+  if (!Number.isFinite(feeNum) || feeNum < 0) {
+    return res.status(400).json({ message: "Total course fee must be a valid non-negative amount." });
+  }
+
+  if (normalizedType === "FULL" && feeNum <= 0) {
+    return res.status(400).json({
+      message: "Please enter a valid total course fee to record a full payment.",
+    });
+  }
+
+  if (normalizedType === "ADVANCE") {
+    if (feeNum <= 0) {
+      return res.status(400).json({
+        message: "Please enter a valid total course fee before recording an advance payment.",
+      });
+    }
+    if (!Number.isFinite(advanceNum) || advanceNum <= 0) {
+      return res.status(400).json({
+        message: "Advance payment amount must be greater than zero.",
+      });
+    }
+    if (advanceNum > feeNum) {
+      return res.status(400).json({
+        message: `Advance payment cannot exceed total course fee of Rs. ${feeNum}.`,
+      });
+    }
+  }
+
+  let examDate: Date | undefined;
+  let practicalStartDate: Date | undefined;
+  if (examDateStr) {
+    const parsed = new Date(examDateStr);
+    if (isNaN(parsed.getTime())) {
+      return res.status(400).json({ message: "Invalid exam date format." });
+    }
+    examDate = parsed;
+    practicalStartDate = calculatePracticalDate(parsed);
+  }
+
+  let createdUserId: Types.ObjectId | null = null;
+
+  try {
+    const existingUser = await User.findOne({ email: normalizedEmail });
+    if (existingUser) {
+      return res.status(409).json({ message: "A user with this email already exists." });
+    }
+
+    const existingNic = await Student.findOne({ nicNumber: trimmedNic });
+    if (existingNic) {
+      return res.status(409).json({ message: "A student with this NIC number already exists." });
+    }
+
+    const salt = await bcrypt.genSalt(10);
+    const hashedPassword = await bcrypt.hash(rawPassword, salt);
+
+    const user = await User.create({
+      name: trimmedName,
+      email: normalizedEmail,
+      password: hashedPassword,
+      phoneNumber: trimmedPhone,
+      roles: [UserRole.STUDENT],
+      approved: Boolean(approved),
+    });
+    createdUserId = user._id as Types.ObjectId;
+
+    let initialPaid = 0;
+    if (normalizedType === "FULL") {
+      initialPaid = feeNum;
+    } else if (normalizedType === "ADVANCE") {
+      initialPaid = advanceNum;
+    }
+
+    const remainingBalance = Math.max(0, feeNum - initialPaid);
+    const paymentHistory =
+      initialPaid > 0
+        ? [
+            {
+              installmentNumber: 1,
+              amount: initialPaid,
+              status: "COMPLETED" as const,
+              paidDate: new Date(),
+            },
+          ]
+        : [];
+
+    let paymentStatus: "PENDING" | "PARTIAL" | "COMPLETED" = "PENDING";
+    if (feeNum > 0 && remainingBalance <= 0) {
+      paymentStatus = "COMPLETED";
+    } else if (initialPaid > 0) {
+      paymentStatus = "PARTIAL";
+    }
+
+    const student = await Student.create({
+      userId: user._id,
+      nicNumber: trimmedNic,
+      address: trimmedAddress,
+      totalFee: feeNum,
+      remainingBalance,
+      paidInstallments: paymentHistory.length,
+      paymentStatus,
+      paymentHistory,
+      examDate,
+      practicalStartDate,
+    });
+
+    const userObj = user.toObject();
+    const { password: _removedPassword, ...sanitizedUser } = userObj;
+    void _removedPassword;
+
+    res.status(201).json({
+      message: "Student registered successfully!",
+      data: {
+        ...student.toObject(),
+        userId: sanitizedUser,
+        marksHistory: [],
+      },
+    });
+  } catch (err: any) {
+    if (createdUserId) {
+      await User.findByIdAndDelete(createdUserId).catch(() => undefined);
+    }
+    console.error("Admin register student error:", err);
+    if (err?.code === 11000) {
+      return res.status(409).json({
+        message: "Duplicate email or NIC number already exists.",
+      });
+    }
+    res.status(500).json({
+      message: "Failed to register student",
+      error: err.message,
+    });
   }
 };
